@@ -152,7 +152,10 @@ def test_postgres_parameters_that_cannot_be_tokenized_do_not_crash(settings, tmp
     ]), encoding="utf-8")
     r = workload.top(settings, path=str(path), dialect="postgres")
     assert r["status"] in ("ok", "warn") and r["totals"]["groups"] == 3
-    assert r["top"][0]["analysis"]["kind"] == "block" and "Could not parse" in r["top"][0]["analysis"]["reason"]
+    # older sqlglot cannot tokenize `$1,$2` (blocked with a reason), 30.36+ can (a read); never a crash
+    for row in r["top"][:2]:
+        a = row["analysis"]
+        assert a["kind"] == "read" or (a["kind"] == "block" and "Could not parse" in a["reason"])
     assert r["top"][2]["analysis"]["kind"] == "read"
 
 
@@ -491,8 +494,8 @@ def test_pg_stat_statements_leaves_out_gulliver_and_catalog_statements(state, mo
     sqls = [t["sql"] for t in r["top"]]
     assert sqls == ["SELECT * FROM ev WHERE a IN ($1,$2)", "select count(*) from orders where status = $1",
                     "select * from orders where id = $1"]
-    # Postgres keeps `$1,$2` unspaced; sqlglot cannot tokenize it: the group is reported, not a crash
-    assert r["top"][0]["analysis"]["kind"] == "block"
+    # Postgres keeps `$1,$2` unspaced; older sqlglot cannot tokenize it: the group is reported, not a crash
+    assert r["top"][0]["analysis"]["kind"] in ("block", "read")
     assert all("pg_class" not in m["sql"] for m in r["materialize"])
     assert any("7 statement(s) left out" in n for n in r["notes"])
 
